@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Beetles_app"
 include(":app")
+include(":server")
  

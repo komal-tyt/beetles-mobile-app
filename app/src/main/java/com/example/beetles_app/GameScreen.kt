@@ -10,29 +10,11 @@ import android.media.SoundPool
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -57,25 +39,25 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-fun randomBug(id: Long): Bug {
-    val type = when (Random.nextInt(10)) {
+fun randomBug(rnd: Random, id: Long): Bug {
+    val type = when (rnd.nextInt(10)) {
         0 -> BugType.RARE
         in 1..3 -> BugType.FAST
         else -> BugType.NORMAL
     }
     return Bug(
         id = id,
-        x = Random.nextFloat(),
-        y = Random.nextFloat(),
-        vx = type.defaultSpeed * (if (Random.nextBoolean()) 1f else -1f),
-        vy = type.defaultSpeed * (if (Random.nextBoolean()) 1f else -1f),
+        x = rnd.nextFloat(),
+        y = rnd.nextFloat(),
+        vx = type.defaultSpeed * (if (rnd.nextBoolean()) 1f else -1f),
+        vy = type.defaultSpeed * (if (rnd.nextBoolean()) 1f else -1f),
         size = type.defaultSize,
         type = type
     )
 }
 
-fun randomBugAwayFromOthers(existing: List<Bug>, id: Long): Bug {
-    var newBug = randomBug(id)
+fun randomBugAwayFromOthers(rnd: Random, existing: List<Bug>, id: Long): Bug {
+    var newBug = randomBug(rnd, id)
     var attempts = 0
     while (attempts < 20) {
         val tooClose = existing.any { other ->
@@ -85,11 +67,15 @@ fun randomBugAwayFromOthers(existing: List<Bug>, id: Long): Bug {
             dist < (other.size + newBug.size)
         }
         if (!tooClose) break
-        newBug = randomBug(id + attempts)
+        newBug = randomBug(rnd, id + attempts)
         attempts += 1
     }
     return newBug
 }
+
+
+fun randomBug(id: Long): Bug = randomBug(Random.Default, id)
+fun randomBugAwayFromOthers(existing: List<Bug>, id: Long): Bug = randomBugAwayFromOthers(Random.Default, existing, id)
 
 @Composable
 fun GameScreen(

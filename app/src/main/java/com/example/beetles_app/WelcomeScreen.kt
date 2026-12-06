@@ -22,6 +22,9 @@ fun WelcomeScreen(
     onPlay: () -> Unit = {}
 ) {
     var showCreateForm by remember { mutableStateOf(false) }
+    var showDuelGame by remember { mutableStateOf(false) }
+    var duelRoomId by remember { mutableStateOf("") }
+    var duelIsHost by remember { mutableStateOf(false) }
 
     if (showCreateForm) {
         RegistrationScreen(
@@ -31,7 +34,7 @@ fun WelcomeScreen(
         return
     }
 
-    val tabs = listOf("Users", "Settings", "Rules", "Authors", "Records", "Gold")
+    val tabs = listOf("Users", "Settings", "Rules", "Authors", "Records", "Gold", "Duel")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
 
@@ -67,6 +70,16 @@ fun WelcomeScreen(
                 3 -> AuthorsScreen()
                 4 -> ScoresScreen()
                 5 -> GoldWidgetScreen()
+                6 -> DuelLobbyScreen(
+                    onBack = {
+                        scope.launch { pagerState.animateScrollToPage(0) }
+                    },
+                    onGameReady = { roomId, isHost ->
+                        duelRoomId = roomId
+                        duelIsHost = isHost
+                        showDuelGame = true
+                    }
+                )
             }
         }
     }

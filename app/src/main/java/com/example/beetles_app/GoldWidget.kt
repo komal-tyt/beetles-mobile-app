@@ -28,16 +28,13 @@ class GoldWidget : AppWidgetProvider() {
     ) {
         val views = RemoteViews(context.packageName, R.layout.widget_gold_layout)
 
-        // Ставим заглушку, пока грузится
         views.setTextViewText(R.id.widget_price_text, "Загрузка...")
         appWidgetManager.updateAppWidget(appWidgetId, views)
 
-        // Запускаем фоновую загрузку курса
         CoroutineScope(Dispatchers.IO).launch {
             val price = GoldApi.getGoldPrice(context)
             val priceText = "${String.format(Locale.US, "%.2f", price)} ₽"
 
-            // Обновляем UI в главном потоке
             views.setTextViewText(R.id.widget_price_text, priceText)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
