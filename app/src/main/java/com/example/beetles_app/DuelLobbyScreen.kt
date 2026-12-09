@@ -25,6 +25,9 @@ fun DuelLobbyScreen(
     var status by remember { mutableStateOf("Enter name and create/join") }
     var waiting by remember { mutableStateOf(false) }
 
+    var isHostRole by remember { mutableStateOf(false) }
+    var myRoomId by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
         try {
             client.connect()
@@ -56,8 +59,8 @@ fun DuelLobbyScreen(
 
     LaunchedEffect(status) {
         if (status.contains("Starting")) {
-            kotlinx.coroutines.delay(800)
-            onGameReady(roomCode, waiting)
+            kotlinx.coroutines.delay(1000)
+            onGameReady(myRoomId, isHostRole)
         }
     }
 

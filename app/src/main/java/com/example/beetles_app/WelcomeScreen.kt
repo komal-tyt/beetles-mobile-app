@@ -34,6 +34,15 @@ fun WelcomeScreen(
         return
     }
 
+    if (showDuelGame) {
+        DuelGameScreen(
+            roomId = duelRoomId,
+            isHost = duelIsHost,
+            onExit = { showDuelGame = false }
+        )
+        return
+    }
+
     val tabs = listOf("Users", "Settings", "Rules", "Authors", "Records", "Gold", "Duel")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
