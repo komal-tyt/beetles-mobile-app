@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,7 +26,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.random.Random
 
-enum class DuelPhase { WAITING, PLAYING, OPPONENT_TURN, ROUND_END, GAME_OVER }
+enum class DuelPhase { PLAYING, WAITING, GAME_OVER }
 
 @Composable
 fun DuelGameScreen(
@@ -33,39 +35,36 @@ fun DuelGameScreen(
     onExit: () -> Unit,
     viewModel: GameViewModel = koinViewModel()
 ) {
+    // Клиент для получения сообщений
     val client = remember { DuelClient() }
     val scope = rememberCoroutineScope()
     val myName = RegistrationScreenLogic.state.firstName
 
     val bugs = remember { mutableStateListOf<Bug>() }
     var phase by remember { mutableStateOf(DuelPhase.WAITING) }
-    var round by remember { mutableStateOf(0) }
-    var activePlayer by remember { mutableStateOf("") }
+    var round by remember { mutableStateOf(1) }
     var myScore by remember { mutableStateOf(0) }
     var oppScore by remember { mutableStateOf(0) }
-    var oppName by remember { mutableStateOf("") }
+    var oppName by remember { mutableStateOf("Соперник") }
     var winner by remember { mutableStateOf("") }
     var settings by remember { mutableStateOf(NetSettings(1f, 5, 10, 60)) }
     var lastRoundSent by remember { mutableStateOf(false) }
+    var waitMessage by remember { mutableStateOf("Ожидание...") }
 
     LaunchedEffect(Unit) {
+        // Подключаемся к серверу, но НЕ отправляем JoinRoom, так как мы уже в комнате!
         runCatching { client.connect() }
-        // Подключаемся к комнате заново (на случай если сокет переподключился)
-        client.send(NetMessage(action = "JoinRoom", roomId = roomId, playerName = myName))
 
         client.incoming.collect { msg ->
             when (msg.action) {
                 "StartRound" -> {
                     round = msg.round
-                    activePlayer = msg.activePlayer
                     settings = msg.settings ?: NetSettings(1f, 5, 10, 60)
                     lastRoundSent = false
 
                     SettingsLogic.updateSettings(
-                        speed = settings.speed,
-                        maxCockroaches = settings.maxCockroaches,
-                        bonusInterval = settings.bonusInterval,
-                        roundDuration = settings.roundDuration
+                        speed = settings.speed, maxCockroaches = settings.maxCockroaches,
+                        bonusInterval = settings.bonusInterval, roundDuration = settings.roundDuration
                     )
 
                     val rnd = Random(msg.seed + msg.round)
@@ -74,26 +73,24 @@ fun DuelGameScreen(
                         bugs.add(randomBugAwayFromOthers(rnd, bugs, i.toLong()))
                     }
 
-                    viewModel.restart()
-                    phase = if (msg.activePlayer == myName) DuelPhase.PLAYING
-                    else DuelPhase.OPPONENT_TURN
+                    if (msg.activePlayer == myName) {
+                        viewModel.restart()
+                        phase = DuelPhase.PLAYING
+                    } else {
+                        phase = DuelPhase.WAITING
+                        waitMessage = "Ожидайте, играет ${msg.activePlayer}..."
+                    }
                 }
-
                 "RoundResult" -> {
                     if (isHost) { myScore = msg.hostScore; oppScore = msg.guestScore }
-                    else        { myScore = msg.guestScore; oppScore = msg.hostScore }
-                    phase = DuelPhase.ROUND_END
+                    else { myScore = msg.guestScore; oppScore = msg.hostScore }
                 }
-
                 "GameOver" -> {
                     myScore = if (isHost) msg.hostScore else msg.guestScore
                     oppScore = if (isHost) msg.guestScore else msg.hostScore
                     winner = msg.winnerName
                     phase = DuelPhase.GAME_OVER
                 }
-
-                "OpponentJoined" -> oppName = msg.guestName
-                else -> {}
             }
         }
     }
@@ -106,8 +103,7 @@ fun DuelGameScreen(
             scope.launch(Dispatchers.IO) {
                 client.send(
                     NetMessage(
-                        action = "RoundResult",
-                        round = round,
+                        action = "RoundResult", round = round,
                         hostScore = if (isHost) viewModel.score else 0,
                         guestScore = if (isHost) 0 else viewModel.score,
                         hostHits = if (isHost) viewModel.hits else 0,
@@ -121,14 +117,12 @@ fun DuelGameScreen(
     }
 
     LaunchedEffect(round, phase) {
-        if (phase != DuelPhase.PLAYING && phase != DuelPhase.OPPONENT_TURN) return@LaunchedEffect
+        if (phase != DuelPhase.PLAYING) return@LaunchedEffect
         while (true) {
             delay(16)
             bugs.forEachIndexed { index, bug ->
-                var vx = bug.vx
-                var vy = bug.vy
-                var x = bug.x + vx
-                var y = bug.y + vy
+                var vx = bug.vx; var vy = bug.vy
+                var x = bug.x + vx; var y = bug.y + vy
                 val half = bug.size / 2f
                 if (x < half) { x = half; vx = abs(vx) }
                 if (x > 1f - half) { x = 1f - half; vx = -abs(vx) }
@@ -140,8 +134,8 @@ fun DuelGameScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF25344a))) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
 
         Box(
@@ -149,9 +143,9 @@ fun DuelGameScreen(
                 if (phase != DuelPhase.PLAYING) return@pointerInput
                 detectTapGestures { offset ->
                     val hit = bugs.firstOrNull { bug ->
-                        val r = bug.size * w / 2f
-                        val dx = offset.x - bug.x * w
-                        val dy = offset.y - bug.y * h
+                        val r = bug.size * widthPx / 2f
+                        val dx = offset.x - bug.x * widthPx
+                        val dy = offset.y - bug.y * heightPx
                         dx * dx + dy * dy < r * r
                     }
                     if (hit != null) {
@@ -167,19 +161,14 @@ fun DuelGameScreen(
             }
         ) {
             bugs.forEach { bug ->
-                val sizePx = bug.size * w
+                val sizePx = bug.size * widthPx
                 with(density) {
-                    val angle = Math.toDegrees(
-                        Math.atan2(bug.vy.toDouble(), bug.vx.toDouble())
-                    ).toFloat() + 90f
+                    val angle = Math.toDegrees(Math.atan2(bug.vy.toDouble(), bug.vx.toDouble())).toFloat() + 90f
                     Image(
                         painter = painterResource(bug.type.imageRes),
                         contentDescription = null,
                         modifier = Modifier
-                            .offset(
-                                (bug.x * w - sizePx / 2f).toDp(),
-                                (bug.y * h - sizePx / 2f).toDp()
-                            )
+                            .offset((bug.x * widthPx - sizePx / 2f).toDp(), (bug.y * heightPx - sizePx / 2f).toDp())
                             .size(sizePx.toDp())
                             .rotate(angle)
                     )
@@ -187,48 +176,41 @@ fun DuelGameScreen(
             }
         }
 
-        Column(
-            Modifier.align(Alignment.TopCenter).padding(top = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("Round $round", color = Color(0xFFFDFDFD), fontSize = 18.sp)
-            Text("You: $myScore | $oppName: $oppScore", color = Color(0xFF9BB0C4), fontSize = 16.sp)
-            Text("Time: ${viewModel.timeLeft}s", color = Color(0xFFFDFDFD), fontSize = 16.sp)
-        }
-        if (phase == DuelPhase.OPPONENT_TURN) {
-            Box(Modifier.fillMaxSize().background(Color(0xCC25344A)), contentAlignment = Alignment.Center) {
-                Text("Opponent's turn...", color = Color(0xFFFDFDFD), fontSize = 24.sp)
+        if (phase == DuelPhase.PLAYING) {
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Раунд $round", color = Color(0xFFFDFDFD), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Вы: $myScore | $oppName: $oppScore", color = Color(0xFF9BB0C4), fontSize = 16.sp)
+                Text("Время: ${viewModel.timeLeft}с", color = Color(0xFFFDFDFD), fontSize = 16.sp)
             }
         }
 
-        if (phase == DuelPhase.ROUND_END) {
-            Box(Modifier.fillMaxSize().background(Color(0xCC25344A)), contentAlignment = Alignment.Center) {
-                Text("Round $round finished.\nNext round loading...", color = Color(0xFFFDFDFD), fontSize = 20.sp, textAlign = TextAlign.Center)
+        if (phase == DuelPhase.WAITING) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF25344a)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFF4CAF50))
+                    Spacer(Modifier.height(16.dp))
+                    Text(waitMessage, color = Color(0xFFFDFDFD), fontSize = 20.sp, textAlign = TextAlign.Center)
+                    Text("Сложность: скорость ${settings.speed}x, жуков ${settings.maxCockroaches}",
+                        color = Color(0xFF9BB0C4), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         }
 
         if (phase == DuelPhase.GAME_OVER) {
             AlertDialog(
                 onDismissRequest = {},
-                title = {
-                    Text(
-                        when {
-                            winner == "Draw" -> "Draw!"
-                            winner == myName -> "You win!"
-                            else -> "You lose"
-                        }
-                    )
-                },
+                title = { Text(if (winner == myName) "Вы победили!" else if (winner == "Draw") "Ничья!" else "Вы проиграли", fontFamily = FontFamily.Serif) },
                 text = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("You: $myScore")
-                        Text("$oppName: $oppScore")
-                        Text("Winner: $winner")
+                        Text("Ваш счет: $myScore")
+                        Text("Счет соперника: $oppScore")
+                        Text("Сложность: скорость ${settings.speed}x, жуков ${settings.maxCockroaches}", fontSize = 12.sp, color = Color(0xFF9BB0C4))
                     }
                 },
-                confirmButton = {
-                    Button(onClick = onExit) { Text("Exit") }
-                }
+                confirmButton = { Button(onClick = onExit) { Text("Выйти") } }
             )
         }
     }

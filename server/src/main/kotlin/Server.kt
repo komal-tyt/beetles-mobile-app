@@ -38,9 +38,6 @@ data class NetMessage(
 @Serializable
 data class NetSettings(val speed: Float, val maxCockroaches: Int, val bonusInterval: Int, val roundDuration: Int)
 
-
-
-
 class Room(val id: String, val hostName: String) {
     var host: DefaultWebSocketServerSession? = null
     var guest: DefaultWebSocketServerSession? = null
@@ -64,40 +61,23 @@ fun main() {
 }
 
 private val rooms = ConcurrentHashMap<String, Room>()
-private val json = Json { ignoreUnknownKeys = true; classDiscriminator = "type" }
+private val json = Json { ignoreUnknownKeys = true }
 
 private suspend fun DefaultWebSocketServerSession.duelSession() {
-    println("SERVER: --- Новое WebSocket подключение ---")
     var myRoom: Room? = null
     var isHost = false
 
     suspend fun sendMsg(target: DefaultWebSocketServerSession?, msg: NetMessage) {
-        try {
-            target?.send(Frame.Text(json.encodeToString(NetMessage.serializer(), msg)))
-            println("SERVER: Отправлено сообщение: ${msg::class.simpleName}")
-        } catch (e: Exception) {
-            println("SERVER: Ошибка при отправке: ${e.message}")
-        }
+        try { target?.send(Frame.Text(json.encodeToString(NetMessage.serializer(), msg))) } catch (e: Exception) {}
     }
 
     try {
         for (frame in incoming) {
             if (frame !is Frame.Text) continue
-
-            val text = frame.readText()
-            println("SERVER: Получен текст: $text") // <--- ВИДИМ, ЧТО ПРИШЛО
-
-            val msg = runCatching {
-                json.decodeFromString<NetMessage>(text)
-            }.onFailure {
-                println("SERVER: ОШИБКА ДЕСЕРИАЛИЗАЦИИ: ${it.message}") // <--- ВИДИМ, ЕСЛИ JSON БИТЫЙ
-            }.getOrNull() ?: continue
-
-            println("SERVER: Успешно распознано сообщение: ${msg::class.simpleName}")
+            val msg = runCatching { json.decodeFromString<NetMessage>(frame.readText()) }.getOrNull() ?: continue
 
             when (msg.action) {
                 "CreateRoom" -> {
-                    println("SERVER: Создаю комнату для ${msg.playerName}")
                     val id = (1000..9999).random().toString()
                     val room = Room(id, msg.playerName)
                     room.host = this
@@ -110,23 +90,23 @@ private suspend fun DefaultWebSocketServerSession.duelSession() {
                 "JoinRoom" -> {
                     val room = rooms[msg.roomId]
                     if (room == null) {
-                        sendMsg(this, NetMessage(action = "Error", message = "Room not found"))
-                        continue
+                        sendMsg(this, NetMessage(action = "Error", message = "Комната не найдена")); continue
                     }
-                    if (room.guest != null) {
-                        sendMsg(this, NetMessage(action = "Error", message = "Room is full"))
-                        continue
+                    if (room.hostName == msg.playerName) {
+                        room.host = this; myRoom = room; isHost = true; continue
                     }
+                    if (room.guest != null && room.guestName != msg.playerName) {
+                        sendMsg(this, NetMessage(action = "Error", message = "Комната заполнена")); continue
+                    }
+
                     room.guest = this
                     room.guestName = msg.playerName
                     myRoom = room; isHost = false
 
-                    sendMsg(room.host, NetMessage(action = "OpponentJoined", guestName = msg.playerName))
-                    sendMsg(this, NetMessage(action = "OpponentJoined", guestName = room.hostName))
-
-                    room.round = 1
                     val s = NetSettings(1f, 5, 10, 60)
                     room.settings = s
+                    room.round = 1
+
                     val start = NetMessage(action = "StartRound", round = 1, seed = room.seed, settings = s, activePlayer = room.hostName)
                     sendMsg(room.host, start)
                     sendMsg(room.guest, start)
@@ -135,40 +115,41 @@ private suspend fun DefaultWebSocketServerSession.duelSession() {
                 "RoundResult" -> {
                     val room = myRoom ?: continue
                     if (isHost) {
-                        room.hostScore = msg.hostScore
-                        room.hostHits = msg.hostHits
-                        room.hostMisses = msg.hostMisses
+                        room.hostScore = msg.hostScore; room.hostHits = msg.hostHits; room.hostMisses = msg.hostMisses
                     } else {
-                        room.guestScore = msg.guestScore
-                        room.guestHits = msg.guestHits
-                        room.guestMisses = msg.guestMisses
+                        room.guestScore = msg.guestScore; room.guestHits = msg.guestHits; room.guestMisses = msg.guestMisses
                     }
 
                     val result = NetMessage(
-                        action = "RoundResult",
-                        round = msg.round,
-                        hostScore = room.hostScore,
-                        guestScore = room.guestScore,
-                        hostHits = room.hostHits,
-                        hostMisses = room.hostMisses,
-                        guestHits = room.guestHits,
-                        guestMisses = room.guestMisses
+                        action = "RoundResult", round = msg.round,
+                        hostScore = room.hostScore, guestScore = room.guestScore,
+                        hostHits = room.hostHits, hostMisses = room.hostMisses,
+                        guestHits = room.guestHits, guestMisses = room.guestMisses
                     )
                     sendMsg(room.host, result)
                     sendMsg(room.guest, result)
 
                     if (msg.round == 1) {
                         room.round = 2
-                        val start = NetMessage(action = "StartRound", round = 2, seed = room.seed, settings = room.settings!!, activePlayer = room.guestName)
-                        sendMsg(room.host, start)
-                        sendMsg(room.guest, start)
+                        val start2 = NetMessage(action = "StartRound", round = 2, seed = room.seed, settings = room.settings!!, activePlayer = room.guestName)
+                        sendMsg(room.host, start2)
+                        sendMsg(room.guest, start2)
                     } else {
                         val winner = when {
                             room.hostScore > room.guestScore -> room.hostName
                             room.guestScore > room.hostScore -> room.guestName
                             else -> "Draw"
                         }
-                        val over = NetMessage(action = "GameOver", winnerName = winner, hostScore = room.hostScore, guestScore = room.guestScore)
+                        val over = NetMessage(
+                            action = "GameOver",
+                            winnerName = winner,
+                            hostScore = room.hostScore,
+                            guestScore = room.guestScore,
+                            hostHits = room.hostHits,
+                            hostMisses = room.hostMisses,
+                            guestHits = room.guestHits,
+                            guestMisses = room.guestMisses
+                        )
                         sendMsg(room.host, over)
                         sendMsg(room.guest, over)
                     }
@@ -176,13 +157,23 @@ private suspend fun DefaultWebSocketServerSession.duelSession() {
             }
         }
     } catch (e: Exception) {
-        println("SERVER: КРИТИЧЕСКАЯ ОШИБКА: ${e.message}")
-        e.printStackTrace()
+        println("SERVER: Ошибка: ${e.message}")
     } finally {
-        println("SERVER: Соединение закрыто")
         myRoom?.let { room ->
+            // Отправляем сообщение другому игроку, что мы вышли
+            val opponent = if (isHost) room.guest else room.host
+            val opponentLeftMsg = NetMessage(action = "OpponentLeft", message = "Соперник отключился")
+            try {
+                opponent?.send(Frame.Text(json.encodeToString(NetMessage.serializer(), opponentLeftMsg)))
+            } catch (e: Exception) {}
+
+            // Удаляем игрока из комнаты
             if (isHost) room.host = null else room.guest = null
-            if (room.host == null && room.guest == null) rooms.remove(room.id)
+
+            // Если оба вышли, удаляем комнату
+            if (room.host == null && room.guest == null) {
+                rooms.remove(room.id)
+            }
         }
     }
 }
